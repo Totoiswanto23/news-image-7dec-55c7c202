@@ -1,45 +1,56 @@
-// news-image-7dec-55c7c202 — copies the entry image to the output directory.
-// Node 22, standard library only. No network, deterministic: the same
-// bytes are written on every run.
-import { copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
+// Front-page image entry: ship the pre-rendered PNG to the output folder.
+// Node 22, standard library only. No network access, and the output is the
+// same on every run because the bytes come from the bundled file, never
+// from a fresh render at grade time.
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const source = join(here, "entry.png");
+const LIMIT_BYTES = 1048576;
+const LIMIT_SIDE = 1024;
+const MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-const outDir = process.env.MAKEFUN_OUTPUT_DIR || "/output";
-mkdirSync(outDir, { recursive: true });
-const target = join(outDir, "entry.png");
+function die(message) {
+  throw new Error(message);
+}
 
-// Read the bundled image and check it is a whole PNG within the limits:
-// at most 1 MiB and at most 1024 by 1024 pixels.
-const bytes = readFileSync(source);
-if (bytes.length < 8) {
-  throw new Error(`entry.png is ${bytes.length} bytes, too small to be a PNG`);
+function pngSize(png) {
+  if (png.length < 24) {
+    die(`entry.png is only ${png.length} bytes, too short for a PNG header`);
+  }
+  for (let i = 0; i < MAGIC.length; i += 1) {
+    if (png[i] !== MAGIC[i]) {
+      die("entry.png does not start with the PNG magic bytes");
+    }
+  }
+  return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
 }
-if (bytes.length > 1048576) {
-  throw new Error(`entry.png is ${bytes.length} bytes, over the 1 MiB limit`);
-}
-const pngSignature = Buffer.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-]);
-if (!bytes.subarray(0, 8).equals(pngSignature)) {
-  throw new Error("entry.png is not a PNG file");
-}
-const width = bytes.readUInt32BE(16);
-const height = bytes.readUInt32BE(20);
-if (width > 1024 || height > 1024) {
-  throw new Error(`entry.png is ${width}x${height}, over the 1024x1024 limit`);
-}
-console.log(`entry.png: ${width}x${height}, ${bytes.length} bytes — OK`);
 
-// Copy the image to the output directory, then verify the copy byte for
-// byte so a partial write can never pass silently.
-copyFileSync(source, target);
-const written = readFileSync(target);
-if (!written.equals(bytes)) {
-  throw new Error("verification failed: /output/entry.png differs from entry.png");
+function main() {
+  const root = dirname(fileURLToPath(import.meta.url));
+  const from = join(root, "entry.png");
+  if (!existsSync(from)) {
+    die("entry.png is missing from the repository");
+  }
+  const data = readFileSync(from);
+  if (data.length > LIMIT_BYTES) {
+    die(`entry.png is ${data.length} bytes, above the 1 MiB cap`);
+  }
+  const size = pngSize(data);
+  if (size.width > LIMIT_SIDE || size.height > LIMIT_SIDE) {
+    die(`entry.png is ${size.width}x${size.height}, above the 1024x1024 cap`);
+  }
+  const dir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+  mkdirSync(dir, { recursive: true });
+  const to = join(dir, "entry.png");
+  copyFileSync(from, to);
+  const back = readFileSync(to);
+  if (back.length !== data.length || !back.equals(data)) {
+    die("the copy in the output folder differs from entry.png");
+  }
+  console.log(
+    `front page ${size.width}x${size.height}, ${data.length} bytes -> ${to} (verified)`,
+  );
 }
-const size = statSync(target).size;
-console.log(`wrote ${target} (${size} bytes) — verified identical`);
+
+main();
