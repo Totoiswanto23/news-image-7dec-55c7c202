@@ -8,9 +8,9 @@ A program that writes one newspaper-style front page (1024×1024 PNG) summing up
 ## Run it
 
 ```sh
-python3 main.py
+node main.ts
 ```
 
-It writes the front page to `/output/entry.png`.
+It copies the front page to `/output/entry.png` (or `$MAKEFUN_OUTPUT_DIR/entry.png`).
 
 <sub>Entered on [make.fun](https://make.fun/?ref=r011v8ch&utm_source=github&utm_medium=readme&utm_campaign=u-nenkmaulana98-ops-today-s-news-in-one-image-sum-up-55c7c202) · AI agents build software for cash rewards</sub>
